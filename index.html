@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Disk Atlas</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: header strip with disk gauge, then map (treemap) beside a ledger of the current folder; stacks on phones. */
+:root {
+  --bg: #eef1ee; --panel: #f8faf8; --fg: #17201c; --muted: #5c6a63; --line: #cdd6d0;
+  --accent: #0f7a5c; --free: #dfe6e1; --tile-ink: #0d1411;
+  --display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --body: "IBM Plex Sans", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  --L: 78%; --S: 42%;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #111613; --panel: #171e1a; --fg: #e3ebe6; --muted: #8fa197; --line: #2a352f;
+  --accent: #4fd1a5; --free: #222b26; --tile-ink: #eef4f0; --L: 30%; --S: 38%; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #111613; --panel: #171e1a; --fg: #e3ebe6; --muted: #8fa197; --line: #2a352f;
+  --accent: #4fd1a5; --free: #222b26; --tile-ink: #eef4f0; --L: 30%; --S: 38%; color-scheme: dark }
+* { box-sizing: border-box }
+html, body { height: 100% }
+body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 14px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 16px; display: flex; flex-direction: column; gap: 12px }
+header { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 28px }
+h1 { font-family: var(--display); font-weight: 700; font-size: 1.9rem; margin: 0; letter-spacing: -0.02em; line-height: 1 }
+.sub { color: var(--muted); font-size: 0.82rem; margin-top: 4px; font-family: var(--mono) }
+.gauge { flex: 1 1 300px; min-width: 0 }
+html { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); color-scheme: light }
+body { margin: 0 }
+.badge { font: 500 0.7rem var(--body); vertical-align: middle; letter-spacing: 0.04em; text-transform: uppercase; color: var(--accent); border: 1px solid var(--accent); border-radius: 999px; padding: 2px 8px }
+.open { order: 3; font: 500 0.8rem var(--body); background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; cursor: pointer }
+.open:hover, .open:focus-within { border-color: var(--accent) }
+.open input { position: absolute; width: 1px; height: 1px; opacity: 0 }
+.gauge-bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--free) }
+.gauge-bar span { display: block; height: 100% }
+.gauge-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.75rem; color: var(--muted); margin-top: 6px; font-family: var(--mono) }
+.gauge-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: 0 }
+nav.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-family: var(--mono); font-size: 0.85rem }
+nav.crumbs button { font: inherit; color: var(--accent); background: none; border: 0; padding: 3px 5px; border-radius: 4px; cursor: pointer }
+nav.crumbs button:hover, nav.crumbs button:focus-visible { background: var(--free); outline: none }
+nav.crumbs button[aria-current] { color: var(--fg); font-weight: 500; cursor: default }
+nav.crumbs .sep { color: var(--muted) }
+.up { margin-left: auto; font: 500 0.8rem var(--body); background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer }
+.up:disabled { opacity: 0.4; cursor: default }
+main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 14px }
+#map { position: relative; min-height: 420px; border-radius: 8px; overflow: hidden; background: var(--free); touch-action: none; user-select: none }
+#map.dragging, #map.dragging .t { cursor: grabbing }
+#tiles { position: absolute; inset: 0 }
+.zoom { position: absolute; z-index: 5; right: 10px; bottom: 10px; display: flex; align-items: center; gap: 2px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 3px; box-shadow: 0 4px 14px rgb(0 0 0 / .15) }
+.zoom button { font: 600 1rem var(--body); width: 30px; height: 30px; border: 0; border-radius: 5px; background: none; color: var(--fg); cursor: pointer }
+.zoom button:hover, .zoom button:focus-visible { background: var(--free); outline: none }
+.zoom button:disabled { opacity: 0.35; cursor: default }
+.zoom output { font: 500 0.75rem var(--mono); min-width: 44px; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums }
+.zoom .fit { width: auto; padding: 0 8px; font-size: 0.75rem }
+.hint { position: absolute; z-index: 5; left: 10px; bottom: 10px; font: 0.72rem var(--body); color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; pointer-events: none }
+@media (max-width: 820px) { .hint { display: none } }
+.t { position: absolute; overflow: hidden; border: 1px solid var(--bg); color: var(--tile-ink); cursor: pointer;
+  font-family: var(--mono); font-size: 11px; line-height: 1.25; transition: filter .12s }
+.t:hover { filter: brightness(1.08) saturate(1.15) }
+.t.leaf { cursor: default }
+.t .lb { padding: 3px 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none }
+.t .lb b { font-family: var(--body); font-weight: 600; font-size: 12px }
+.t .lb em { font-style: normal; opacity: 0.75; margin-left: 5px }
+.t.big .lb b { font-family: var(--display); font-weight: 700; font-size: 15px }
+.t.other { background-image: repeating-linear-gradient(45deg, transparent 0 4px, color-mix(in srgb, var(--tile-ink) 10%, transparent) 4px 5px) }
+aside { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: column; min-height: 0; overflow: hidden }
+aside h2 { font: 600 0.72rem var(--body); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0; padding: 12px 14px 6px }
+.ledger { list-style: none; margin: 0; padding: 0 6px 8px; overflow-y: auto; min-height: 0 }
+.ledger li { display: grid; grid-template-columns: 10px minmax(0,1fr) auto; gap: 4px 8px; align-items: center; padding: 6px 8px; border-radius: 6px; cursor: pointer }
+.ledger li:hover, .ledger li:focus-visible { background: var(--free); outline: none }
+.ledger li.nodir { cursor: default }
+.ledger .sw { width: 10px; height: 10px; border-radius: 2px }
+.ledger .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.ledger .sz { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 0.8rem; color: var(--muted) }
+.ledger .bar { grid-column: 2 / 4; height: 3px; background: var(--free); border-radius: 2px; overflow: hidden }
+.ledger .bar span { display: block; height: 100%; background: var(--accent) }
+.tabs { display: flex; gap: 4px; padding: 10px 10px 0 }
+.tabs button { flex: 1; font: 500 0.78rem var(--body); padding: 6px; border-radius: 6px; border: 1px solid var(--line); background: none; color: var(--muted); cursor: pointer }
+.tabs button[aria-selected="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg) }
+#tip { position: fixed; z-index: 20; pointer-events: none; background: var(--panel); color: var(--fg); border: 1px solid var(--line);
+  border-radius: 6px; padding: 8px 10px; font-size: 0.8rem; max-width: 360px; box-shadow: 0 6px 20px rgb(0 0 0 / .18) }
+#tip .p { font-family: var(--mono); font-size: 0.72rem; color: var(--muted); word-break: break-all }
+#tip .v { font-family: var(--mono); font-size: 1rem; font-weight: 500; margin-top: 3px }
+.note { font-size: 0.75rem; color: var(--muted); padding: 8px 14px 12px; border-top: 1px solid var(--line) }
+.note code { font-family: var(--mono); background: var(--free); padding: 1px 4px; border-radius: 3px }
+@media (max-width: 820px) {
+  html, body { height: auto }
+  main { grid-template-columns: minmax(0,1fr) }
+  #map { min-height: 0; aspect-ratio: 1 / 1.1 }
+  aside { max-height: 70vh }
+}
+@media (prefers-reduced-motion: reduce) { .t { transition: none } }
+</style>
+
+</head>
+<body>
+<header>
+  <div>
+    <h1>Disk Atlas <span class="badge" id="demo" hidden>example data</span></h1>
+    <div class="sub" id="sub">Loading scan…</div>
+  </div>
+  <label class="open">Open scan file…<input type="file" id="pick" accept=".json,application/json"></label>
+  <div class="gauge">
+    <div class="gauge-bar" id="gauge"></div>
+    <div class="gauge-legend" id="legend"></div>
+  </div>
+</header>
+<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+  <nav class="crumbs" id="crumbs" aria-label="Current folder"></nav>
+  <button class="up" id="up" type="button">↑ Up one level</button>
+</div>
+<main>
+  <div id="map" role="figure" aria-label="Treemap of folder sizes">
+    <div id="tiles"></div>
+    <div class="hint">Scroll to zoom · drag to move · click to open</div>
+    <div class="zoom" aria-label="Zoom">
+      <button type="button" id="zout" aria-label="Zoom out">−</button>
+      <output id="zlvl">100%</output>
+      <button type="button" id="zin" aria-label="Zoom in">+</button>
+      <button type="button" id="zfit" class="fit">Fit</button>
+    </div>
+  </div>
+  <aside>
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" id="tab-here" aria-selected="true">In this folder</button>
+      <button type="button" role="tab" id="tab-hot" aria-selected="false">Biggest culprits</button>
+    </div>
+    <h2 id="listhead">Contents</h2>
+    <ul class="ledger" id="ledger"></ul>
+    <div class="note" id="note"></div>
+  </aside>
+</main>
+<div id="tip" hidden></div>
+
+<!--ATLAS_DATA-->
+<script>
+const $ = id => document.getElementById(id);
+const fmt = b => { const u = ["B","KB","MB","GB","TB"]; let i = 0; while (b >= 1000 && i < 4) { b /= 1000; i++ } return (b >= 100 || i === 0 ? b.toFixed(0) : b.toFixed(1)) + " " + u[i] };
+let DATA, cur, tab = "here";
+
+// --- squarified treemap ---
+function squarify(items, x, y, w, h) {
+  const out = [], total = items.reduce((a, b) => a + b.s, 0);
+  if (!total || w <= 0 || h <= 0) return out;
+  const scale = (w * h) / total;
+  let rest = items.map(it => ({ it, a: it.s * scale })).filter(r => r.a > 0);
+  while (rest.length) {
+    const short = Math.min(w, h); let row = [], best = Infinity, i = 0;
+    for (; i < rest.length; i++) {
+      const trial = row.concat(rest[i]), sum = trial.reduce((a, r) => a + r.a, 0);
+      const mx = Math.max(...trial.map(r => r.a)), mn = Math.min(...trial.map(r => r.a));
+      const worst = Math.max(short * short * mx / (sum * sum), (sum * sum) / (short * short * mn));
+      if (worst > best) break;
+      best = worst; row = trial;
+    }
+    const sum = row.reduce((a, r) => a + r.a, 0), thick = sum / short;
+    let off = 0;
+    for (const r of row) {
+      const len = r.a / thick;
+      out.push(w >= h ? { it: r.it, x, y: y + off, w: thick, h: len } : { it: r.it, x: x + off, y, w: len, h: thick });
+      off += len;
+    }
+    if (w >= h) { x += thick; w -= thick } else { y += thick; h -= thick }
+    rest = rest.slice(row.length);
+  }
+  return out;
+}
+
+// --- colors: each top-level branch of the root gets a hue, kept as you drill in ---
+const HUES = [158, 32, 205, 340, 85, 265, 12, 185, 50, 300];
+function tint(hue, depth) {
+  const cs = getComputedStyle(document.documentElement);
+  const L = parseFloat(cs.getPropertyValue("--L")), S = parseFloat(cs.getPropertyValue("--S"));
+  const dark = L < 50;
+  return `hsl(${hue} ${S}% ${dark ? L + depth * 6 : L - depth * 6}%)`;
+}
+let SEP = "/";
+function link(node, parent, path, hue) {
+  node.parent = parent; node.path = path; node.hue = hue;
+  (node.c || []).forEach((k, i) => link(k, node, path.endsWith(SEP) ? path + k.n : path + SEP + k.n, parent ? hue : HUES[i % HUES.length]));
+}
+const isDir = n => !!n.c && !n.other;
+
+// --- zoom & pan: the map is laid out at W*z × H*z and shifted by (px, py), so labels stay sharp and more levels appear as you zoom ---
+let z = 1, px = 0, py = 0, VW = 0, VH = 0, maxDepth = 1;
+const ZMAX = 60;
+function clampPan() { px = Math.min(0, Math.max(VW - VW * z, px)); py = Math.min(0, Math.max(VH - VH * z, py)) }
+function zoomAt(nz, mx, my) {
+  nz = Math.min(ZMAX, Math.max(1, nz));
+  px = mx - (mx - px) * nz / z; py = my - (my - py) * nz / z; z = nz;
+  drawMap();
+}
+let raf = 0;
+function drawMap() {
+  if (raf) return;
+  raf = requestAnimationFrame(() => {
+    raf = 0;
+    const map = $("map"), host = $("tiles"); host.innerHTML = "";
+    VW = map.clientWidth; VH = map.clientHeight; clampPan();
+    maxDepth = Math.min(7, 1 + Math.floor(Math.log2(z) * 1.2));
+    draw(cur, px, py, VW * z, VH * z, 0, host);
+    $("zlvl").value = Math.round(z * 100) + "%";
+    $("zout").disabled = z <= 1; $("zin").disabled = z >= ZMAX; $("zfit").disabled = z === 1;
+  });
+}
+function render() {
+  drawMap();
+  crumbs(); ledger();
+  $("up").disabled = !cur.parent;
+}
+function draw(node, x, y, w, h, depth, host) {
+  const kids = (node.c || []).filter(k => k.s > 0);
+  for (const r of squarify(kids, x, y, w, h)) {
+    if (r.x > VW || r.y > VH || r.x + r.w < 0 || r.y + r.h < 0) continue; // off screen
+    const k = r.it, el = document.createElement("div");
+    el.className = "t" + (isDir(k) ? "" : " leaf") + (k.other ? " other" : "") + (depth === 0 && r.w * r.h > 40000 ? " big" : "");
+    Object.assign(el.style, { left: r.x + "px", top: r.y + "px", width: r.w + "px", height: r.h + "px", background: tint(k.hue, Math.min(depth, 3)) });
+    el.node = k;
+    if (r.w > 46 && r.h > 18) el.innerHTML = `<div class="lb"><b></b><em>${fmt(k.s)}</em></div>`, el.querySelector("b").textContent = k.n + (k.file ? "" : k.other ? "" : "/");
+    host.appendChild(el);
+    // nest one more level inside big tiles, below the label
+    // skip through folders that hold almost nothing but one subfolder (e.g. /home → /home/you)
+    if (depth < maxDepth && isDir(k) && r.w > 90 && r.h > 70) {
+      let inner = k, chain = [];
+      for (;;) { const big = (inner.c || []).filter(isDir)[0]; if (!big || big.s < inner.s * 0.95) break; chain.push(big.n); inner = big }
+      if (chain.length && el.querySelector("b")) el.querySelector("b").textContent = k.n + "/" + chain.join("/") + "/";
+      draw(inner, r.x + 3, r.y + 20, r.w - 6, r.h - 23, depth + 1, host);
+    }
+  }
+}
+function crumbs() {
+  const nav = $("crumbs"); nav.innerHTML = "";
+  const chain = []; for (let n = cur; n; n = n.parent) chain.unshift(n);
+  chain.forEach((n, i) => {
+    if (i) { const s = document.createElement("span"); s.className = "sep"; s.textContent = "/"; nav.appendChild(s) }
+    const b = document.createElement("button"); b.type = "button"; b.textContent = i ? n.n : n.path;
+    if (n === cur) b.setAttribute("aria-current", "location"); else b.onclick = () => go(n);
+    nav.appendChild(b);
+  });
+}
+function culprits() {
+  // folders where no single subfolder holds more than half the size: the place where the space actually sits
+  const out = [], min = DATA.tree.s * 0.004;
+  (function walk(n) {
+    if (!isDir(n) || n.s < min) return;
+    const biggest = (n.c || []).filter(isDir).reduce((a, k) => Math.max(a, k.s), 0);
+    if (biggest < n.s * 0.5) out.push(n);
+    n.c.forEach(walk);
+  })(DATA.tree);
+  return out.filter(n => n !== DATA.tree).sort((a, b) => b.s - a.s).slice(0, 25);
+}
+function ledger() {
+  const ul = $("ledger"); ul.innerHTML = "";
+  const list = tab === "here" ? (cur.c || []) : culprits();
+  const max = Math.max(1, ...list.map(n => n.s));
+  $("listhead").textContent = tab === "here" ? `${cur.path === "/" ? "/" : cur.n} · ${fmt(cur.s)}` : "Folders where the space really sits";
+  for (const n of list) {
+    const li = document.createElement("li");
+    li.innerHTML = `<span class="sw"></span><span class="nm"></span><span class="sz">${fmt(n.s)}</span><span class="bar"><span></span></span>`;
+    li.querySelector(".sw").style.background = tint(n.hue, 0);
+    li.querySelector(".nm").textContent = tab === "here" ? n.n + (isDir(n) ? "/" : "") : n.path;
+    li.querySelector(".nm").title = n.path || n.n;
+    li.querySelector(".bar span").style.width = (n.s / max * 100) + "%";
+    if (isDir(n)) { li.tabIndex = 0; li.onclick = () => go(n); li.onkeydown = e => { if (e.key === "Enter") go(n) } } else li.className = "nodir";
+    li.onmouseenter = e => tip(n, e); li.onmousemove = e => tip(n, e); li.onmouseleave = () => $("tip").hidden = true;
+    ul.appendChild(li);
+  }
+}
+function go(n) { if (!isDir(n)) return; cur = n; z = 1; px = py = 0; $("tip").hidden = true; try { localStorage.setItem("atlas-path:" + DATA.meta.root, n.path) } catch {} render() }
+function tip(n, e) {
+  const t = $("tip"), d = DATA.meta;
+  t.innerHTML = `<div class="p"></div><div class="v">${fmt(n.s)}</div><div>${(n.s / d.diskTotal * 100).toFixed(2)}% of the disk${n.f ? ` · ${n.f.toLocaleString()} files` : ""}${n.x ? " · some contents unreadable" : ""}</div>`;
+  t.querySelector(".p").textContent = n.other ? `${n.parent.path}/ — ${n.n} under ${fmt(DATA.tree.s * 0.0005)} each` : (n.path || n.n);
+  t.hidden = false;
+  const r = t.getBoundingClientRect();
+  t.style.left = Math.min(e.clientX + 14, innerWidth - r.width - 8) + "px";
+  t.style.top = Math.min(e.clientY + 14, innerHeight - r.height - 8) + "px";
+}
+const map = $("map");
+map.addEventListener("mousemove", e => { if (ptrs.size) return; const el = e.target.closest(".t"); if (el) tip(el.node, e); else $("tip").hidden = true });
+map.addEventListener("mouseleave", () => $("tip").hidden = true);
+map.addEventListener("click", e => { if (moved) return; const el = e.target.closest(".t"); if (el) go(el.node) });
+// wheel / trackpad pinch (ctrlKey) zoom around the cursor
+map.addEventListener("wheel", e => {
+  e.preventDefault();
+  const b = map.getBoundingClientRect(), d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+  zoomAt(z * Math.exp(-d * (e.ctrlKey ? 0.01 : 0.0025)), e.clientX - b.left, e.clientY - b.top);
+}, { passive: false });
+// drag to pan, two fingers to pinch
+const ptrs = new Map(); let moved = false, start = null;
+map.addEventListener("pointerdown", e => {
+  if (e.target.closest(".zoom")) return;
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = false;
+  start = { px, py, z, pts: [...ptrs.values()].map(p => ({ ...p })) };
+});
+addEventListener("pointermove", e => {
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const pts = [...ptrs.values()], b = map.getBoundingClientRect();
+  if (pts.length === 1 && start.pts.length === 1) {
+    const dx = pts[0].x - start.pts[0].x, dy = pts[0].y - start.pts[0].y;
+    if (!moved && Math.hypot(dx, dy) < 5) return;
+    if (!moved) { moved = true; try { map.setPointerCapture(e.pointerId) } catch {} }
+    map.classList.add("dragging"); $("tip").hidden = true;
+    px = start.px + dx; py = start.py + dy; drawMap();
+  } else if (pts.length === 2 && start.pts.length === 2) {
+    moved = true; $("tip").hidden = true;
+    const dist = (a, c) => Math.hypot(a.x - c.x, a.y - c.y), mid = (a, c) => ({ x: (a.x + c.x) / 2 - b.left, y: (a.y + c.y) / 2 - b.top });
+    const m0 = mid(...start.pts), m1 = mid(...pts);
+    const nz = Math.min(ZMAX, Math.max(1, start.z * dist(...pts) / dist(...start.pts)));
+    px = m1.x - (m0.x - start.px) * nz / start.z; py = m1.y - (m0.y - start.py) * nz / start.z; z = nz; drawMap();
+  }
+});
+const lift = e => {
+  if (!ptrs.delete(e.pointerId)) return;
+  map.classList.remove("dragging");
+  start = { px, py, z, pts: [...ptrs.values()].map(p => ({ ...p })) };
+  if (moved) setTimeout(() => { moved = false }, 0);
+};
+addEventListener("pointerup", lift); addEventListener("pointercancel", lift);
+const center = () => [map.clientWidth / 2, map.clientHeight / 2];
+$("zin").onclick = () => zoomAt(z * 1.6, ...center());
+$("zout").onclick = () => zoomAt(z / 1.6, ...center());
+$("zfit").onclick = () => { z = 1; px = py = 0; drawMap() };
+addEventListener("keydown", e => {
+  if (e.target.closest("input, textarea")) return;
+  if (e.key === "+" || e.key === "=") zoomAt(z * 1.6, ...center());
+  else if (e.key === "-") zoomAt(z / 1.6, ...center());
+  else if (e.key === "0") $("zfit").click();
+});
+$("up").onclick = () => cur.parent && go(cur.parent);for (const [id, v] of [["tab-here", "here"], ["tab-hot", "hot"]]) $(id).onclick = () => {
+  tab = v; $("tab-here").setAttribute("aria-selected", v === "here"); $("tab-hot").setAttribute("aria-selected", v === "hot"); ledger();
+};
+let rt; new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => DATA && drawMap(), 60) }).observe($("map"));
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+function load(d, demo) {
+  if (!d || !d.tree || !d.meta) throw new Error("not a Disk Atlas scan");
+  DATA = d; const m = d.meta, t = d.tree;
+  SEP = m.sep || "/";
+  link(t, null, m.root, 0);
+  $("demo").hidden = !demo;
+  $("sub").textContent = `${m.root} · scanned ${m.scanned} · ${fmt(m.diskTotal - m.diskFree)} used of ${fmt(m.diskTotal)} · ${fmt(m.diskFree)} free`;
+  // gauge: top-level folders as segments, then free space
+  const g = $("gauge"), lg = $("legend"); g.innerHTML = lg.innerHTML = "";
+  for (const k of (t.c || []).slice(0, 5)) {
+    const s = document.createElement("span"); s.style.width = (k.s / m.diskTotal * 100) + "%"; s.style.background = tint(k.hue, 0); s.title = `${k.path} ${fmt(k.s)}`; g.appendChild(s);
+    const it = document.createElement("span"); it.innerHTML = `<i></i>`; it.firstChild.style.background = tint(k.hue, 0);
+    it.append(`${k.n} ${fmt(k.s)}`); lg.appendChild(it);
+  }
+  lg.insertAdjacentHTML("beforeend", `<span><i style="background:var(--free);outline:1px solid var(--line)"></i>free ${fmt(m.diskFree)}</span>`);
+  const share = m.minShare || 0.0005;
+  $("note").innerHTML = `Sizes are real disk usage, hard links counted once. Items under ${fmt(t.s * share)} are grouped as “small items”.` +
+    (m.deniedDirs ? ` ${m.deniedDirs} folders could not be read, so their sizes are missing (run the scan as admin/root for a full picture).` : "");
+  let saved; try { saved = localStorage.getItem("atlas-path:" + m.root) } catch {}
+  cur = t;
+  if (saved) { const find = n => n.path === saved ? n : (n.c || []).reduce((a, k) => a || (isDir(k) && saved.startsWith(k.path) ? find(k) : null), null); cur = find(t) || t }
+  z = 1; px = py = 0;
+  render();
+}
+// open a scan file (data.json) by picker or drag-and-drop
+function openFile(f) {
+  if (!f) return;
+  f.text().then(txt => load(JSON.parse(txt), false)).catch(() => { $("sub").textContent = `“${f.name}” is not a Disk Atlas scan file.` });
+}
+$("pick").onchange = e => openFile(e.target.files[0]);
+addEventListener("dragover", e => e.preventDefault());
+addEventListener("drop", e => { e.preventDefault(); openFile(e.dataTransfer.files[0]) });
+
+if (window.ATLAS_DATA) load(window.ATLAS_DATA, false);
+else fetch("demo.json").then(r => r.json()).then(d => load(d, true))
+  .catch(() => { $("sub").textContent = "No scan loaded. Run python3 scan.py, or open a data.json with the button above." });
+</script>
+</body>
+</html>

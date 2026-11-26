@@ -1,0 +1,6 @@
+# your own scans stay on your machine
+disk-atlas-report.html
+*.json
+!demo.json
+__pycache__/
+.claude/
